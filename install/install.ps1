@@ -6,7 +6,7 @@
 # Finds the game through Steam, downloads the latest release (loader + co-op mod) into the game folder and registers
 # the loader with the game. The mod keeps itself up to date from inside the game.
 # A game update from Steam resets the registration: just run this again afterwards.
-param([switch]$Uninstall, [switch]$RegisterOnly, [string]$GameDir)
+param([switch]$Uninstall, [switch]$RegisterOnly, [string]$GameDir, [string]$ZipPath)
 
 $ErrorActionPreference = 'Stop'
 $AppId = 5288650
@@ -86,13 +86,17 @@ if ($Uninstall) {
     return
 }
 
-$zip = Join-Path $env:TEMP 'LoveLocksCoop.zip'
-Write-Host 'Downloading the latest Love Locks Co-op...'
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-Invoke-WebRequest -Uri $ZipUrl -OutFile $zip -UseBasicParsing
+if ($ZipPath) {
+    $zip = $ZipPath # local package (testing)
+} else {
+    $zip = Join-Path $env:TEMP 'LoveLocksCoop.zip'
+    Write-Host 'Downloading the latest Love Locks Co-op...'
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    Invoke-WebRequest -Uri $ZipUrl -OutFile $zip -UseBasicParsing
+}
 Write-Host 'Installing...'
 Expand-Archive -Path $zip -DestinationPath $GameDir -Force
-Remove-Item $zip -Force
+if (-not $ZipPath) { Remove-Item $zip -Force }
 Set-Registration $GameDir $true
 
 Write-Host ''

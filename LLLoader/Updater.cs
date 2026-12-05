@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Net.Http;
+using System.Collections;
 using System.Security.Cryptography;
 using System.Text.Json;
-using System.Threading.Tasks;
 using UnityEngine;
+using UnityEngine.Networking;
 
 namespace LLLoader;
 
@@ -22,8 +22,8 @@ namespace LLLoader;
 public static class Updater
 {
     public const string Repo = "ZeldoKavira/LoveLocksCoop";
-    private const string ManifestUrl = "https://github.com/" + Repo + "/releases/latest/download/manifest.json";
-    private const string AssetBase = "https://github.com/" + Repo + "/releases/latest/download/";
+    private static string AssetBase = "https://github.com/" + Repo + "/releases/latest/download/";
+    private static string ManifestUrl => AssetBase + "manifest.json";
     private const float CheckEverySeconds = 120f;
 
     /// <summary>Short status line for mods to show ("Downloading update...") or null.</summary>
@@ -33,11 +33,11 @@ public static class Updater
     public static string LatestVersion { get; private set; }
 
     private static float nextCheck = 15f;
-    private static Task<Plan> running;
+    private static IEnumerator running; // HttpClient doesn't work in Unity's CoreCLR player: UnityWebRequest, stepped per frame
+    private static Plan result;
     private static Plan ready;
     private static float statusUntil;
     private static bool devMode;
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(60) };
 
     private sealed class Plan
     {
@@ -53,7 +53,15 @@ public static class Updater
     internal static void Init()
     {
         devMode = File.Exists(Path.Combine(Paths.Root, "dev.txt"));
-        Http.DefaultRequestHeaders.UserAgent.ParseAdd("LoveLocksCoop-Updater/" + Entry.Version);
+        // testing aids: update-base.txt = other release location (e.g. file:///.../dist/v0.1.0/),
+        // update-install.txt = install even in dev mode
+        string baseFile = Path.Combine(Paths.Root, "update-base.txt");
+        if (File.Exists(baseFile))
+        {
+            AssetBase = File.ReadAllText(baseFile).Trim();
+            Log.Info("updates from " + AssetBase);
+        }
+        if (File.Exists(Path.Combine(Paths.Root, "update-install.txt"))) devMode = false;
         // tidy up files replaced by an earlier loader update
         foreach (string dir in new[] { Paths.Managed, Paths.Root })
         {
@@ -77,10 +85,15 @@ public static class Updater
             statusUntil = 0f;
         }
 
-        if (running != null && running.IsCompleted)
+        if (running != null)
         {
-            Plan plan = running.IsFaulted ? new Plan { Error = running.Exception?.GetBaseException().Message } : running.Result;
+            bool more;
+            try { more = running.MoveNext(); }
+            catch (Exception e) { more = false; result = new Plan { Error = e.Message }; }
+            if (more) return;
+            Plan plan = result ?? new Plan { Error = "no result" };
             running = null;
+            result = null;
             if (plan.Error != null)
             {
                 Log.Warn("update check failed: " + plan.Error);
@@ -101,7 +114,7 @@ public static class Updater
         if (running == null && now >= nextCheck)
         {
             nextCheck = now + CheckEverySeconds;
-            running = Task.Run(Check);
+            running = Check();
         }
     }
 
@@ -110,10 +123,30 @@ public static class Updater
         try { return ModHost.Busy(); } catch { return false; }
     }
 
-    private static async Task<Plan> Check()
+    private static UnityWebRequest Get(string url)
+    {
+        var req = UnityWebRequest.Get(url);
+        req.timeout = 60;
+        req.SetRequestHeader("User-Agent", "LoveLocksCoop-Updater/" + Entry.Version);
+        req.SendWebRequest();
+        return req;
+    }
+
+    private static IEnumerator Check()
     {
         var plan = new Plan();
-        string json = await Http.GetStringAsync(ManifestUrl).ConfigureAwait(false);
+        result = plan;
+        string json;
+        using (UnityWebRequest req = Get(ManifestUrl))
+        {
+            while (!req.isDone) yield return null;
+            if (req.result != UnityWebRequest.Result.Success)
+            {
+                plan.Error = $"manifest: {req.error} ({req.responseCode})";
+                yield break;
+            }
+            json = req.downloadHandler.text;
+        }
         using JsonDocument doc = JsonDocument.Parse(json);
         JsonElement root = doc.RootElement;
         plan.Version = root.GetProperty("version").GetString();
@@ -135,15 +168,24 @@ public static class Updater
                 Log.Info($"update available for {rel} (dev mode: not installing)");
                 continue;
             }
-            byte[] data = await Http.GetByteArrayAsync(AssetBase + Uri.EscapeDataString(asset)).ConfigureAwait(false);
+            byte[] data;
+            using (UnityWebRequest req = Get(AssetBase + Uri.EscapeDataString(asset)))
+            {
+                while (!req.isDone) yield return null;
+                if (req.result != UnityWebRequest.Result.Success)
+                {
+                    plan.Error = $"{asset}: {req.error} ({req.responseCode})";
+                    yield break;
+                }
+                data = req.downloadHandler.data;
+            }
             if (!string.Equals(Sha256(data), sha, StringComparison.OrdinalIgnoreCase))
             {
                 plan.Error = $"checksum mismatch for {asset}";
-                return plan;
+                yield break;
             }
             (isLoader ? plan.LoaderFiles : plan.ModFiles).Add((target, data));
         }
-        return plan;
     }
 
     private static void Install(Plan plan)
