@@ -35,8 +35,18 @@ internal static class Dev
         Log.Info($"DEV mode: local save {s.Path}, achievements off");
     }
 
+    private static float walkLeft, walkSpeed;
+
     public static void Tick()
     {
+        if (Enabled && walkLeft != 0 && PlayerController.Player)
+        {
+            float step = Mathf.Min(Mathf.Abs(walkLeft), walkSpeed * Time.deltaTime) * Mathf.Sign(walkLeft);
+            walkLeft -= step;
+            if (Mathf.Abs(walkLeft) < 0.001f) { walkLeft = 0; Log.Info("walk done at " + PlayerController.Player.transform.position); }
+            Transform t = PlayerController.Player.transform;
+            PlayerController.Player.Teleport(t.position + new Vector3(0, 0, step), t.rotation);
+        }
         if (!Enabled || Time.realtimeSinceStartup < nextPoll) return;
         nextPoll = Time.realtimeSinceStartup + 0.5f;
         string file = Path.Combine(Paths.Root, $"cmd{Paths.Instance}.txt");
@@ -121,6 +131,120 @@ internal static class Dev
             {
                 FenceGenerator g = Nearest();
                 Log.Info($"nearest fence {g.ID}: locks {g.Locks.Count}, variations {g.Variations.Count}, unlocked {g.UnlockedVariations.Count}, remaining {g.GetRemainingLockCount()}");
+                break;
+            }
+            case "fencelist":
+                foreach (FenceGenerator g in FenceGeneratorManager.Generators.Where(g => g))
+                    Log.Info($"fence {g.ID}: pos {g.transform.position} locks {g.Locks.Count} active {World.LockParentActive(g)}");
+                break;
+            case "tpfence":
+            {
+                FenceGenerator g = FenceGeneratorManager.Generators.First(f => f && f.ID == int.Parse(a[1]));
+                Vector3 p = World.FenceOrigin(g);
+                PlayerController.Player.Teleport(new Vector3(p.x, PlayerController.Player.transform.position.y, p.z), PlayerController.Player.transform.rotation);
+                Log.Info($"teleported to fence {g.ID} at {p}");
+                break;
+            }
+            case "walk":
+                // walk dz [speed]: move along the bridge (z) at speed m/s
+                walkLeft = float.Parse(a[1]);
+                walkSpeed = a.Length > 2 ? float.Parse(a[2]) : 6f;
+                break;
+            case "music":
+            {
+                var mp = UnityEngine.Object.FindAnyObjectByType<Systems.Audio.MusicPlayer>();
+                var clips = (AudioClip[])AccessTools.Field(typeof(Systems.Audio.MusicPlayer), "musicClips").GetValue(mp);
+                foreach (AudioClip c in clips)
+                    Log.Info($"clip {c.name}: {c.length:F0}s loadType {c.loadType} state {c.loadState} preload {c.preloadAudioData} bg {c.loadInBackground} ch {c.channels} hz {c.frequency}");
+                break;
+            }
+            case "playclip":
+            {
+                var mp = UnityEngine.Object.FindAnyObjectByType<Systems.Audio.MusicPlayer>();
+                var clips = (AudioClip[])AccessTools.Field(typeof(Systems.Audio.MusicPlayer), "musicClips").GetValue(mp);
+                var src = (AudioSource)AccessTools.Field(typeof(Systems.Audio.MusicPlayer), "lastAudioSource").GetValue(mp);
+                AudioClip c = clips[int.Parse(a[1])];
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                src.clip = c;
+                double setMs = sw.Elapsed.TotalMilliseconds;
+                src.Play();
+                Log.Info($"playclip {c.name}: set clip {setMs:F1} ms, Play {sw.Elapsed.TotalMilliseconds - setMs:F1} ms, state {c.loadState}");
+                src.Stop();
+                break;
+            }
+            case "lockinfo":
+            {
+                Lock l = Nearest().Locks.First(x => x);
+                foreach (Component c in l.GetComponentsInChildren<Component>(true))
+                    Log.Info($"  {c.gameObject.name}: {c.GetType().FullName}");
+                Log.Info($"lock children total transforms {l.GetComponentsInChildren<Transform>(true).Length}");
+                break;
+            }
+            case "toggletest":
+            {
+                FenceGenerator g = FenceGeneratorManager.Generators.First(f => f && f.ID == int.Parse(a[1]));
+                GameObject lp = World.LockParentObject(g);
+                bool was = lp.activeSelf;
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                lp.SetActive(!was);
+                double t1 = sw.Elapsed.TotalMilliseconds;
+                lp.SetActive(was);
+                double t2 = sw.Elapsed.TotalMilliseconds - t1;
+                // per-child path: children off while parent inactive, then parent on, then children on
+                Transform tr = lp.transform;
+                double childOff = 0, parentOn = 0, childOn = 0, parentOff = 0;
+                if (!was)
+                {
+                    sw.Restart();
+                    for (int i = 0; i < tr.childCount; i++) tr.GetChild(i).gameObject.SetActive(false);
+                    childOff = sw.Elapsed.TotalMilliseconds; sw.Restart();
+                    lp.SetActive(true);
+                    parentOn = sw.Elapsed.TotalMilliseconds; sw.Restart();
+                    for (int i = 0; i < tr.childCount; i++) tr.GetChild(i).gameObject.SetActive(true);
+                    childOn = sw.Elapsed.TotalMilliseconds; sw.Restart();
+                    lp.SetActive(false);
+                    parentOff = sw.Elapsed.TotalMilliseconds;
+                }
+                Log.Info($"toggletest fence {g.ID} ({tr.childCount} children, was {was}): flip {t1:F1} ms, back {t2:F1} ms | childOff {childOff:F1} parentOn {parentOn:F1} childOn {childOn:F1} parentOff {parentOff:F1}");
+                break;
+            }
+            case "meshinfo":
+            {
+                FenceGenerator g = Nearest();
+                GameObject co = World.CombinedObjectOf(g);
+                Mesh m = co.GetComponent<MeshFilter>().sharedMesh;
+                var mr = co.GetComponent<MeshRenderer>();
+                Log.Info($"combined fence {g.ID}: verts {m?.vertexCount} subs {m?.subMeshCount} idx {(m ? m.GetIndexCount(0) : 0)} attrs {(m ? string.Join(",", m.GetVertexAttributes().Select(x => x.attribute + ":" + x.format + "x" + x.dimension)) : "")} shader {mr.sharedMaterial?.shader?.name} kw {string.Join(",", mr.sharedMaterial?.shaderKeywords ?? new string[0])}");
+                var srcs = g.Locks.Where(x => x).SelectMany(x => x.MeshFilters).Select(f => f.sharedMesh).Distinct().ToList();
+                foreach (Mesh sm in srcs.Take(12))
+                    Log.Info($"  src {sm.name}: verts {sm.vertexCount} subs {sm.subMeshCount} readable {sm.isReadable} attrs {string.Join(",", sm.GetVertexAttributes().Select(x => x.attribute.ToString()))}");
+                Log.Info($"  distinct source meshes {srcs.Count}");
+                break;
+            }
+            case "rebuildall":
+                foreach (FenceGenerator g in FenceGeneratorManager.Generators.Where(f => f))
+                {
+                    World.MarkDirty(g);
+                    g.CombineLockMeshes().Forget();
+                }
+                Log.Info("rebuilding all fences");
+                break;
+            case "look":
+            {
+                // look yaw pitch
+                Transform t = PlayerController.Player.transform;
+                PlayerController.Player.Teleport(t.position, Quaternion.Euler(0, float.Parse(a[1]), 0));
+                if (a.Length > 2 && Camera.main) Camera.main.transform.localRotation = Quaternion.Euler(float.Parse(a[2]), 0, 0);
+                break;
+            }
+            case "audioclips":
+            {
+                var all = Resources.FindObjectsOfTypeAll<AudioClip>();
+                foreach (var grp in all.GroupBy(c => (c.loadType, c.preloadAudioData, c.loadInBackground)))
+                {
+                    var unloaded = grp.Where(c => c.loadState == AudioDataLoadState.Unloaded).ToList();
+                    Log.Info($"clips {grp.Key}: {grp.Count()} total, {grp.Sum(c => c.length):F0}s, {unloaded.Count} unloaded ({unloaded.Sum(c => c.length):F0}s); longest unloaded: {string.Join(", ", unloaded.OrderByDescending(c => c.length).Take(5).Select(c => $"{c.name} {c.length:F0}s"))}");
+                }
                 break;
             }
             case "pos":

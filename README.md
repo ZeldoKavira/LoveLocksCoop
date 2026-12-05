@@ -7,6 +7,18 @@ companion or drones) opens for both of you and counts towards the same kilograms
 Without the mod, players who join each other only see one another walking around while each keeps their own
 randomly generated fences and their own progress.
 
+## Smoother game (also solo)
+
+The mod also fixes the game's hitches, whether or not you play together:
+
+- **New song / first sound freezes:** almost every sound in the game was decoded on the main thread the first time
+  it played, which froze the game for about 0.3 s whenever a new song started. All sounds are now decoded behind the
+  loading screen when the bridge loads.
+- **Stutter while walking:** passing along the bridge switched whole fences (about 1,230 lock objects each) between
+  the far and near versions in a single frame. That switch is now spread over a few frames.
+- **Stutter when locks open:** every unlock rebuilt the fence's far-away mesh in one frame, even while you stood at
+  the fence and that mesh was hidden. Rebuilds now wait until the mesh is needed, and run on a background thread.
+
 ## Install (both players)
 
 Close the game, then run this in PowerShell:
@@ -52,6 +64,7 @@ has its own small loader:
 Building needs the game installed (its assemblies are referenced from `Managed/`) and the .NET SDK:
 `./deploy.sh all` builds and installs into the local game. With `LoveLocksMod/dev.txt` present the mod uses a separate
 local test save, turns achievements off, reads commands from `LoveLocksMod/cmd.txt`, and the updater only reports
-updates without installing them.
+updates without installing them. Adding `LoveLocksMod/perf.txt` as well turns on a frame-spike profiler that logs
+every slow frame with the engine step and game methods that took the time.
 
 Harmony (`lib/0Harmony.dll`) is MIT licensed, © Andreas Pardeike.

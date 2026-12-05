@@ -34,6 +34,12 @@ internal static class World
     private static readonly AccessTools.FieldRef<FenceGenerator, List<List<MeshFilter>>> CombineBatches = AccessTools.FieldRefAccess<FenceGenerator, List<List<MeshFilter>>>("combineBatches");
     private static readonly AccessTools.FieldRef<FenceGenerator, Transform> PlayerTransform = AccessTools.FieldRefAccess<FenceGenerator, Transform>("playerTransform");
 
+    internal static void MarkDirty(FenceGenerator g) => IsDirty(g) = true;
+    internal static GameObject CombinedObjectOf(FenceGenerator g) => CombinedObject(g);
+    internal static GameObject LockParentObject(FenceGenerator g) => LockParent(g).gameObject;
+    internal static bool LockParentActive(FenceGenerator g) => LockParent(g).gameObject.activeSelf;
+    internal static Vector3 FenceOrigin(FenceGenerator g) => DistanceOrigin(g).position;
+
     /// <summary>Set while applying a partner's event, so our patches don't echo it back.</summary>
     public static bool ApplyingRemote;
 
@@ -321,6 +327,7 @@ internal static class World
     private static async UniTask BuildFence(FenceGenerator g, System.Threading.CancellationToken token)
     {
         if (!PlayerController.Player) return;
+        Smooth.Finish(g);
         Transform player = PlayerController.Player.transform;
         PlayerTransform(g) = player;
         Vector3 a = player.position; a.y = 0f;

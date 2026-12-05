@@ -19,6 +19,10 @@ internal static class Patches
         Patch(h, AccessTools.Method(typeof(GameSaveSystem), nameof(GameSaveSystem.Save)), prefix: nameof(SavePrefix));
         Patch(h, AccessTools.Method(typeof(GameSaveSystem), nameof(GameSaveSystem.SaveCloud)), prefix: nameof(SavePrefix));
         Patch(h, AccessTools.Method(typeof(GameSaveSystem), nameof(GameSaveSystem.RecordLockUnlocked)), prefix: nameof(RecordLockUnlockedPrefix));
+        try { h.Patch(AccessTools.Method(typeof(FenceGenerator), nameof(FenceGenerator.Tick)), prefix: new HarmonyMethod(typeof(Smooth), nameof(Smooth.TickPrefix))); }
+        catch (Exception e) { Log.Error("patch FenceGenerator.Tick", e); }
+        try { h.Patch(AccessTools.Method(typeof(FenceGenerator), nameof(FenceGenerator.CombineLockMeshes)), prefix: new HarmonyMethod(typeof(FastCombine), nameof(FastCombine.CombinePrefix))); }
+        catch (Exception e) { Log.Error("patch FenceGenerator.CombineLockMeshes", e); }
     }
 
     private static void Patch(Harmony h, System.Reflection.MethodBase target, string prefix = null, string postfix = null)
@@ -39,6 +43,7 @@ internal static class Patches
     // A co-op client builds the host's fences instead of rolling its own random ones.
     private static bool GeneratePrefix(FenceGenerator __instance, ref UniTask __result)
     {
+        Smooth.Finish(__instance);
         if (!World.ShouldBuildFromHost) return true;
         __result = World.ClientGenerate(__instance);
         return false;
