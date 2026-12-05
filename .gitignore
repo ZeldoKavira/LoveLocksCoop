@@ -1,0 +1,8 @@
+bin/
+obj/
+decomp/
+dist/
+*.user
+.vs/
+save-backup/
+backup-gamefiles/

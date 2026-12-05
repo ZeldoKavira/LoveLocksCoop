@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>LLLoader</AssemblyName>
+    <RootNamespace>LLLoader</RootNamespace>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="0Harmony" HintPath="..\lib\0Harmony.dll" Private="false" />
+  </ItemGroup>
+</Project>

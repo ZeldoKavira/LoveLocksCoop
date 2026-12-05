@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>LoveLocksCoop</AssemblyName>
+    <RootNamespace>LoveLocksCoop</RootNamespace>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="0Harmony" HintPath="..\lib\0Harmony.dll" Private="false" />
+    <ProjectReference Include="..\LLLoader\LLLoader.csproj" Private="false" />
+  </ItemGroup>
+</Project>
